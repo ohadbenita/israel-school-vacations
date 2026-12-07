@@ -36,7 +36,7 @@ Run the same checks as CI:
 pip install -r requirements_test.txt
 ruff check .
 ruff format --check .
-pytest
+python -m pytest
 ```
 
 GitHub Actions also runs the HACS validation and Home Assistant hassfest checks.
