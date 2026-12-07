@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Israel School Vacations",
+        "description": "Add the official Israeli Ministry of Education school calendar."
+      }
+    }
+  }
+}

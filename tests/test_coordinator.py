@@ -1,0 +1,27 @@
+"""Tests for reading the Ministry's school calendar table."""
+
+from datetime import date
+from pathlib import Path
+
+from custom_components.israel_school_vacations.coordinator import _parse_vacations
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_parse_official_calendar_dates_and_school_day_notes() -> None:
+    """Parse ranges while excluding holidays explicitly marked as school days."""
+    elementary = _parse_vacations((FIXTURES / "elementary.html").read_text())
+    high = _parse_vacations((FIXTURES / "high.html").read_text())
+
+    assert date(2026, 12, 7) in elementary
+    assert date(2026, 12, 7) in high
+    assert date(2026, 9, 30) in elementary
+    assert date(2026, 10, 4) not in elementary
+    assert date(2026, 9, 30) in high
+    assert date(2026, 10, 4) in high
+    assert date(2026, 11, 9) not in elementary
+    assert date(2026, 11, 9) not in high
+    assert date(2027, 4, 20) in elementary
+    assert date(2027, 5, 25) not in elementary
+    assert date(2026, 9, 20) in high
+    assert date(2026, 9, 21) in high

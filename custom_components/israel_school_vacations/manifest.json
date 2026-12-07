@@ -1,0 +1,12 @@
+{
+  "domain": "israel_school_vacations",
+  "name": "Israel School Vacations",
+  "categories": ["productivity_information.calendars_todos"],
+  "codeowners": ["@ohadbenita"],
+  "config_flow": true,
+  "documentation": "https://github.com/ohadbenita/israel-school-vacations",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/ohadbenita/israel-school-vacations/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
