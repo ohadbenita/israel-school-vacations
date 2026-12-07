@@ -9,7 +9,7 @@ Home Assistant integration for school vacation dates published by Israel's Minis
 - `binary_sensor.elementary_vacation`
 - `binary_sensor.high_vacation`
 
-The sensors indicate whether today is within a published school vacation for elementary/middle or upper-secondary schools. Their attributes include the school year, source URL, data status, and last successful update.
+The sensors indicate whether today is within a published school vacation for elementary/middle or upper-secondary schools. Their attributes include the school year, source URL, data status, last successful update, and `vacation_end_date`: the final date of the current vacation (inclusive), or `null` when the sensor is off.
 
 ## Setup
 

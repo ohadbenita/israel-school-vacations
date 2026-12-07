@@ -56,6 +56,8 @@ async def test_setup_marks_hanukkah_as_vacation(hass: HomeAssistant) -> None:
     assert elementary.attributes["source_url"] == source["elementary"]
     assert elementary.attributes["source_status"] == "current"
     assert elementary.attributes["school_year"] == "2026-2027"
+    assert elementary.attributes["vacation_end_date"] == "2026-12-12"
+    assert high.attributes["vacation_end_date"] == "2026-12-12"
 
 
 async def test_unsupported_school_year_is_unavailable(hass: HomeAssistant) -> None:
