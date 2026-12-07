@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
@@ -70,11 +70,19 @@ class IsraelSchoolVacationSensor(CoordinatorEntity[IsraelSchoolVacationsCoordina
     def extra_state_attributes(self) -> dict[str, str | None]:
         """Expose the official source and data freshness."""
         source = self.coordinator.source
+        vacation_end_date = None
+        if self.is_on is True and self.coordinator.data is not None:
+            vacation_dates = self.coordinator.data[self.level]
+            vacation_end_date = dt_util.now().date()
+            while vacation_end_date + timedelta(days=1) in vacation_dates:
+                vacation_end_date += timedelta(days=1)
+
         if source is None:
             return {
                 "school_year": f"{self.coordinator.school_year}-{self.coordinator.school_year + 1}",
                 "source_status": "unsupported_school_year",
                 "last_successful_update": None,
+                "vacation_end_date": None,
             }
         return {
             "school_year": f"{self.coordinator.school_year}-{self.coordinator.school_year + 1}",
@@ -83,4 +91,5 @@ class IsraelSchoolVacationSensor(CoordinatorEntity[IsraelSchoolVacationsCoordina
             "last_successful_update": (
                 self.coordinator.last_successful_update.isoformat() if self.coordinator.last_successful_update else None
             ),
+            "vacation_end_date": vacation_end_date.isoformat() if vacation_end_date else None,
         }
