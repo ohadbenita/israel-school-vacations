@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
@@ -20,12 +22,13 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up elementary and high-school vacation sensors."""
+    """Set up vacation and next-year coverage sensors."""
     coordinator: IsraelSchoolVacationsCoordinator = hass.data[DOMAIN][entry.entry_id]
     async_add_entities(
         [
             IsraelSchoolVacationSensor(coordinator, "elementary", "Elementary Vacation"),
             IsraelSchoolVacationSensor(coordinator, "high", "High Vacation"),
+            IsraelSchoolYearScheduleMissingSensor(coordinator),
         ]
     )
 
@@ -93,3 +96,46 @@ class IsraelSchoolVacationSensor(CoordinatorEntity[IsraelSchoolVacationsCoordina
             ),
             "vacation_end_date": vacation_end_date.isoformat() if vacation_end_date else None,
         }
+
+
+class IsraelSchoolYearScheduleMissingSensor(CoordinatorEntity[IsraelSchoolVacationsCoordinator], BinarySensorEntity):
+    """Report when the next school year starts without a complete source."""
+
+    _attr_has_entity_name = True
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_name = "Next School Year Schedule Missing"
+    _attr_unique_id = f"{DOMAIN}_next_school_year_schedule_missing"
+    _attr_suggested_object_id = "next_school_year_schedule_missing"
+    _attr_attribution = "Israeli Ministry of Education school calendar"
+
+    @property
+    def is_on(self) -> bool:
+        """Turn on when the official start date arrives without both schedules."""
+        latest_year = max(SCHOOL_YEAR_SOURCES)
+        latest_source = SCHOOL_YEAR_SOURCES[latest_year]
+        start_date = latest_source["next_school_year_start"]
+        next_year_source = SCHOOL_YEAR_SOURCES.get(start_date.year, {})
+        required_fields = ("elementary", "high", "elementary_last_day", "high_last_day")
+        source_available = all(next_year_source.get(field) for field in required_fields)
+        return dt_util.now().date() >= start_date and not source_available
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str]:
+        """Expose which school year and start date this sensor is watching."""
+        latest_source = SCHOOL_YEAR_SOURCES[max(SCHOOL_YEAR_SOURCES)]
+        start_date = latest_source["next_school_year_start"]
+        return {
+            "school_year": f"{start_date.year}-{start_date.year + 1}",
+            "expected_start_date": start_date.isoformat(),
+        }
+
+    async def async_added_to_hass(self) -> None:
+        """Re-evaluate at midnight so the sensor turns on on the start date."""
+        await super().async_added_to_hass()
+        self.async_on_remove(async_track_time_change(self.hass, self._handle_midnight, hour=0, minute=0, second=0))
+
+    @callback
+    def _handle_midnight(self, now: datetime) -> None:
+        """Write state at the date boundary without fetching the calendars."""
+        self.async_write_ha_state()

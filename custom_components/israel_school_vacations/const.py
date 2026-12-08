@@ -12,5 +12,6 @@ SCHOOL_YEAR_SOURCES = {
         "high": "https://apps.education.gov.il/mankal/Hodaa.aspx?siduri=363",
         "elementary_last_day": date(2027, 6, 30),
         "high_last_day": date(2027, 6, 20),
+        "next_school_year_start": date(2027, 9, 1),
     }
 }
