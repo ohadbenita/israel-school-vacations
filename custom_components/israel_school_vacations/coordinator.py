@@ -146,6 +146,7 @@ def _parse_vacations(html: str) -> set[date]:
                 continue
         interval = _parse_dates(cells[1])
         if interval is None:
+            # shortcut: only known titles fail closed; extend terms when the Ministry adds vacation categories.
             if any(term in title for term in _VACATION_TERMS):
                 raise ValueError(f"Unable to parse Ministry vacation dates for {title}")
             continue
