@@ -47,6 +47,7 @@ _MONTHS = {
     "דצמבר": 12,
 }
 _MONTH_PATTERN = "|".join(re.escape(month) for month in sorted(_MONTHS, key=len, reverse=True))
+_VACATION_TERMS = ("ראש השנה", "יום הכיפורים", "חנוכה", "פורים", "פסח", "סוכות")
 _DASH = r"(?:-|–|—|−)"
 _SAME_MONTH_RANGE = re.compile(
     rf"(?P<start>\d{{1,2}})\s*{_DASH}\s*(?P<end>\d{{1,2}})\s+(?P<month>{_MONTH_PATTERN})\s+(?P<year>20\d{{2}})"
@@ -124,10 +125,7 @@ def _parse_vacations(html: str) -> set[date]:
     calendar_tables = []
     for table in parser.tables:
         rows = [row for row in table if len(row) >= 2]
-        recognized = sum(
-            any(term in row[0] for term in ("ראש השנה", "יום הכיפורים", "חנוכה", "פורים", "פסח", "סוכות"))
-            for row in rows
-        )
+        recognized = sum(any(term in row[0] for term in _VACATION_TERMS) for row in rows)
         if recognized >= 4:
             calendar_tables.append((recognized, rows))
     if not calendar_tables:
@@ -148,6 +146,8 @@ def _parse_vacations(html: str) -> set[date]:
                 continue
         interval = _parse_dates(cells[1])
         if interval is None:
+            if any(term in title for term in _VACATION_TERMS):
+                raise ValueError(f"Unable to parse Ministry vacation dates for {title}")
             continue
         start, end = interval
         if title == "חג הסוכות" and start == end and previous_end is not None:
