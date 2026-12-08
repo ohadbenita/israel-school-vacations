@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -51,8 +51,11 @@ async def test_setup_marks_hanukkah_as_vacation(hass: HomeAssistant) -> None:
 
     elementary = hass.states.get("binary_sensor.elementary_vacation")
     high = hass.states.get("binary_sensor.high_vacation")
+    missing_schedule = hass.states.get("binary_sensor.next_school_year_schedule_missing")
     assert elementary is not None and elementary.state == STATE_ON
     assert high is not None and high.state == STATE_ON
+    assert missing_schedule is not None and missing_schedule.state == STATE_OFF
+    assert missing_schedule.attributes["expected_start_date"] == "2027-09-01"
     assert elementary.attributes["source_url"] == source["elementary"]
     assert elementary.attributes["source_status"] == "current"
     assert elementary.attributes["school_year"] == "2026-2027"
@@ -64,7 +67,7 @@ async def test_unsupported_school_year_is_unavailable(hass: HomeAssistant) -> No
     """Unknown years fail closed and do not make a network request."""
     entry = MockConfigEntry(domain=DOMAIN, data={})
     entry.add_to_hass(hass)
-    now = datetime(2027, 12, 7, 12, tzinfo=ZoneInfo("Asia/Jerusalem"))
+    now = datetime(2027, 9, 1, 12, tzinfo=ZoneInfo("Asia/Jerusalem"))
 
     with (
         patch("homeassistant.util.dt.now", return_value=now),
@@ -79,3 +82,6 @@ async def test_unsupported_school_year_is_unavailable(hass: HomeAssistant) -> No
     fetch.assert_not_awaited()
     assert hass.states.get("binary_sensor.elementary_vacation").state == STATE_UNAVAILABLE
     assert hass.states.get("binary_sensor.high_vacation").state == STATE_UNAVAILABLE
+    missing_schedule = hass.states.get("binary_sensor.next_school_year_schedule_missing")
+    assert missing_schedule is not None and missing_schedule.state == STATE_ON
+    assert missing_schedule.attributes["school_year"] == "2027-2028"
