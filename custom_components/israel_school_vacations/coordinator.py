@@ -117,8 +117,8 @@ def _parse_dates(text: str) -> tuple[date, date] | None:
     return None
 
 
-def _parse_vacations(html: str) -> set[date]:
-    """Extract school-closed dates from the circular's first school calendar."""
+def _parse_vacation_periods(html: str) -> list[tuple[str, date, date]]:
+    """Extract named school-vacation periods from the circular."""
     parser = _CalendarTableParser()
     parser.feed(html)
 
@@ -133,7 +133,7 @@ def _parse_vacations(html: str) -> set[date]:
 
     # Student calendars precede staff calendars in the official circular.
     _, rows = max(calendar_tables, key=lambda item: item[0])
-    vacations: set[date] = set()
+    vacations: list[tuple[str, date, date]] = []
     previous_end: date | None = None
     for cells in rows:
         title = cells[0].replace("*", "").strip()
@@ -158,12 +158,16 @@ def _parse_vacations(html: str) -> set[date]:
             start, end = end, start
         if (end - start).days > 90:
             raise ValueError("Ministry circular contained an invalid school vacation range")
-        for day_offset in range((end - start).days + 1):
-            vacations.add(start + timedelta(days=day_offset))
+        vacations.append((title, start, end))
         previous_end = end
     if not vacations:
         raise ValueError("Ministry circular contained no parseable vacation dates")
     return vacations
+
+
+def _parse_vacations(html: str) -> set[date]:
+    """Extract school-closed dates from the circular's first school calendar."""
+    return {day for _, start, end in _parse_vacation_periods(html) for day in _date_range(start, end)}
 
 
 def _school_year(today: date) -> int:
@@ -178,6 +182,7 @@ class IsraelSchoolVacationsCoordinator(DataUpdateCoordinator[dict[str, set[date]
         self.school_year = _school_year(dt_util.now().date())
         self.source = SCHOOL_YEAR_SOURCES.get(self.school_year)
         self.last_successful_update: datetime | None = None
+        self.vacation_periods: dict[str, list[tuple[str, date, date]]] = {}
         super().__init__(
             hass,
             logger=_LOGGER,
@@ -200,18 +205,25 @@ class IsraelSchoolVacationsCoordinator(DataUpdateCoordinator[dict[str, set[date]
                 self._fetch(self.source["elementary"]),
                 self._fetch(self.source["high"]),
             )
-            data = {
-                "elementary": _parse_vacations(elementary_html),
-                "high": _parse_vacations(high_html),
+            periods = {
+                "elementary": _parse_vacation_periods(elementary_html),
+                "high": _parse_vacation_periods(high_html),
             }
-            data["elementary"].update(
-                _date_range(self.source["elementary_last_day"] + timedelta(days=1), date(self.school_year + 1, 8, 31))
-            )
-            data["high"].update(
-                _date_range(self.source["high_last_day"] + timedelta(days=1), date(self.school_year + 1, 8, 31))
-            )
+            for level in periods:
+                periods[level].append(
+                    (
+                        "חופשת הקיץ",
+                        self.source[f"{level}_last_day"] + timedelta(days=1),
+                        date(self.school_year + 1, 8, 31),
+                    )
+                )
+            data = {
+                level: {day for _, start, end in level_periods for day in _date_range(start, end)}
+                for level, level_periods in periods.items()
+            }
         except (TimeoutError, ClientError, ValueError) as err:
             raise UpdateFailed(f"Unable to read the Ministry school calendar: {err}") from err
+        self.vacation_periods = periods
         self.last_successful_update = dt_util.now()
         return data
 

@@ -9,8 +9,12 @@ Home Assistant integration for school vacation dates published by Israel's Minis
 - `binary_sensor.elementary_vacation`
 - `binary_sensor.high_vacation`
 - `binary_sensor.next_school_year_schedule_missing`
+- `sensor.next_elementary_vacation`
+- `sensor.next_high_school_vacation`
 
 The two vacation sensors indicate whether today is within a published school vacation for elementary/middle or upper-secondary schools. Their attributes include the school year, source URL, data status, last successful update, and `vacation_end_date`: the final date of the current vacation (inclusive), or `null` when the sensor is off.
+
+The next-vacation sensors show the start date of the next vacation that has not started yet. Their `vacation_name` and `expected_end_date` attributes give its Ministry-published name and inclusive end date. Summer vacation is included, based on the last school day in the official circular.
 
 `next_school_year_schedule_missing` turns on on the official start date of the next school year if this integration does not include complete Ministry sources for both school levels. It is off before that date while waiting for publication. This monitors missing schedule data; temporary fetch failures are reported as stale or unavailable on the vacation sensors.
 
