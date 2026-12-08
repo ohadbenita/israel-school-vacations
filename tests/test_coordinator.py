@@ -3,6 +3,8 @@
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from custom_components.israel_school_vacations.coordinator import _parse_vacations
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -25,3 +27,12 @@ def test_parse_official_calendar_dates_and_school_day_notes() -> None:
     assert date(2027, 5, 25) not in elementary
     assert date(2026, 9, 20) in high
     assert date(2026, 9, 21) in high
+
+
+def test_reject_unparseable_vacation_dates() -> None:
+    """Do not accept a partial schedule when a known vacation row changes format."""
+    html = (FIXTURES / "elementary.html").read_text()
+    html = html.replace("6 - 12 בדצמבר 2026", "לא פורסם", 1)
+
+    with pytest.raises(ValueError, match="Unable to parse Ministry vacation dates for חנוכה"):
+        _parse_vacations(html)
