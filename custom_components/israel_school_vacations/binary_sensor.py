@@ -137,5 +137,7 @@ class IsraelSchoolYearScheduleMissingSensor(CoordinatorEntity[IsraelSchoolVacati
 
     @callback
     def _handle_midnight(self, now: datetime) -> None:
-        """Write state at the date boundary without fetching the calendars."""
+        """Update the diagnostic sensor daily and refresh calendars at year rollover."""
         self.async_write_ha_state()
+        if now.month == 9 and now.day == 1:
+            self.hass.async_create_task(self.coordinator.async_request_refresh())

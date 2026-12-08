@@ -73,9 +73,13 @@ class IsraelSchoolVacationDateSensor(CoordinatorEntity[IsraelSchoolVacationsCoor
 
     @property
     def extra_state_attributes(self) -> dict[str, str | None]:
-        """Expose the next vacation's name and inclusive end date."""
+        """Expose the next vacation and the freshness of its calendar."""
         vacation = self._next_vacation
         return {
             "vacation_name": vacation[0] if vacation else None,
             "expected_end_date": vacation[2].isoformat() if vacation else None,
+            "source_status": "current" if self.coordinator.last_update_success else "stale",
+            "last_successful_update": (
+                self.coordinator.last_successful_update.isoformat() if self.coordinator.last_successful_update else None
+            ),
         }

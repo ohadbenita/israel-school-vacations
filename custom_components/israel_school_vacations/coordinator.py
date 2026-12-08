@@ -7,16 +7,20 @@ import logging
 import re
 from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
+from typing import Any
 
 from aiohttp import ClientError
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, SCHOOL_YEAR_SOURCES, UPDATE_INTERVAL_HOURS
 
 _LOGGER = logging.getLogger(__name__)
+_SCHOOL_LEVELS = ("elementary", "high")
 
 _MONTHS = {
     "בינואר": 1,
@@ -48,6 +52,7 @@ _MONTHS = {
 }
 _MONTH_PATTERN = "|".join(re.escape(month) for month in sorted(_MONTHS, key=len, reverse=True))
 _VACATION_TERMS = ("ראש השנה", "יום הכיפורים", "חנוכה", "פורים", "פסח", "סוכות")
+_REQUIRED_VACATION_TITLES = ("ראש השנה", "יום הכיפורים", "חנוכה", "פורים", "פסח", "חג הסוכות")
 _DASH = r"(?:-|–|—|−)"
 _SAME_MONTH_RANGE = re.compile(
     rf"(?P<start>\d{{1,2}})\s*{_DASH}\s*(?P<end>\d{{1,2}})\s+(?P<month>{_MONTH_PATTERN})\s+(?P<year>20\d{{2}})"
@@ -162,6 +167,13 @@ def _parse_vacation_periods(html: str) -> list[tuple[str, date, date]]:
         previous_end = end
     if not vacations:
         raise ValueError("Ministry circular contained no parseable vacation dates")
+    missing = [
+        required
+        for required in _REQUIRED_VACATION_TITLES
+        if not any(title.startswith(required) for title, _, _ in vacations)
+    ]
+    if missing:
+        raise ValueError(f"Ministry circular was missing required vacation period: {', '.join(missing)}")
     return vacations
 
 
@@ -178,17 +190,72 @@ def _school_year(today: date) -> int:
 class IsraelSchoolVacationsCoordinator(DataUpdateCoordinator[dict[str, set[date]]]):
     """Fetch both official calendars daily."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         self.school_year = _school_year(dt_util.now().date())
         self.source = SCHOOL_YEAR_SOURCES.get(self.school_year)
         self.last_successful_update: datetime | None = None
         self.vacation_periods: dict[str, list[tuple[str, date, date]]] = {}
+        self._failed_refreshes = 0
+        self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}_{entry_id}")
         super().__init__(
             hass,
             logger=_LOGGER,
             name=DOMAIN,
             update_interval=timedelta(hours=UPDATE_INTERVAL_HOURS),
         )
+
+    async def async_load_cache(self) -> None:
+        """Load a last-known calendar only when it matches this school year and source."""
+        try:
+            cached = await self._store.async_load()
+        except HomeAssistantError as err:
+            _LOGGER.warning("Unable to load cached Ministry calendar: %s", err)
+            return
+        if not isinstance(cached, dict) or self.source is None:
+            return
+
+        source_urls = {level: self.source[level] for level in _SCHOOL_LEVELS}
+        if cached.get("school_year") != self.school_year or cached.get("source_urls") != source_urls:
+            return
+
+        try:
+            raw_periods = cached["vacation_periods"]
+            if not isinstance(raw_periods, dict):
+                raise ValueError("cached periods are missing")
+            periods: dict[str, list[tuple[str, date, date]]] = {}
+            for level in _SCHOOL_LEVELS:
+                raw_level = raw_periods[level]
+                if not isinstance(raw_level, list) or not raw_level:
+                    raise ValueError(f"cached {level} periods are missing")
+                periods[level] = []
+                for item in raw_level:
+                    if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                        raise ValueError(f"cached {level} period is invalid")
+                    start = date.fromisoformat(item["start"])
+                    end = date.fromisoformat(item["end"])
+                    if end < start or (end - start).days > 90:
+                        raise ValueError(f"cached {level} period has invalid dates")
+                    periods[level].append((item["name"], start, end))
+            last_successful_update = datetime.fromisoformat(cached["last_successful_update"])
+        except (KeyError, TypeError, ValueError) as err:
+            _LOGGER.warning("Ignoring invalid cached Ministry calendar: %s", err)
+            return
+
+        self.vacation_periods = periods
+        self.last_successful_update = last_successful_update
+        self.data = _dates_from_periods(periods)
+
+    def _update_school_year(self) -> None:
+        """Switch calendars at the school-year boundary, dropping prior-year data."""
+        school_year = _school_year(dt_util.now().date())
+        if school_year == self.school_year:
+            return
+        self.school_year = school_year
+        self.source = SCHOOL_YEAR_SOURCES.get(school_year)
+        self.data = None
+        self.vacation_periods = {}
+        self.last_successful_update = None
+        self._failed_refreshes = 0
 
     async def _fetch(self, url: str) -> str:
         session = async_get_clientsession(self.hass)
@@ -198,7 +265,9 @@ class IsraelSchoolVacationsCoordinator(DataUpdateCoordinator[dict[str, set[date]
 
     async def _async_update_data(self) -> dict[str, set[date]]:
         """Fetch and parse the current year's Ministry circulars."""
+        self._update_school_year()
         if self.source is None:
+            self.update_interval = timedelta(hours=UPDATE_INTERVAL_HOURS)
             return {}
         try:
             elementary_html, high_html = await asyncio.gather(
@@ -217,17 +286,43 @@ class IsraelSchoolVacationsCoordinator(DataUpdateCoordinator[dict[str, set[date]
                         date(self.school_year + 1, 8, 31),
                     )
                 )
-            data = {
-                level: {day for _, start, end in level_periods for day in _date_range(start, end)}
-                for level, level_periods in periods.items()
-            }
-        except (TimeoutError, ClientError, ValueError) as err:
+            data = _dates_from_periods(periods)
+        except (TimeoutError, ClientError, UnicodeError, ValueError) as err:
+            self._failed_refreshes += 1
+            retry_minutes = min(5 * 2 ** min(self._failed_refreshes - 1, 4), 60)
+            self.update_interval = timedelta(minutes=retry_minutes)
             raise UpdateFailed(f"Unable to read the Ministry school calendar: {err}") from err
         self.vacation_periods = periods
         self.last_successful_update = dt_util.now()
+        self._failed_refreshes = 0
+        self.update_interval = timedelta(hours=UPDATE_INTERVAL_HOURS)
+        try:
+            await self._store.async_save(
+                {
+                    "school_year": self.school_year,
+                    "source_urls": {level: self.source[level] for level in _SCHOOL_LEVELS},
+                    "last_successful_update": self.last_successful_update.isoformat(),
+                    "vacation_periods": {
+                        level: [
+                            {"name": name, "start": start.isoformat(), "end": end.isoformat()}
+                            for name, start, end in level_periods
+                        ]
+                        for level, level_periods in periods.items()
+                    },
+                }
+            )
+        except HomeAssistantError as err:
+            _LOGGER.warning("Unable to save cached Ministry calendar: %s", err)
         return data
 
 
 def _date_range(start: date, end: date) -> set[date]:
     """Return all dates in an inclusive range."""
     return {start + timedelta(days=offset) for offset in range((end - start).days + 1)}
+
+
+def _dates_from_periods(periods: dict[str, list[tuple[str, date, date]]]) -> dict[str, set[date]]:
+    """Expand vacation periods into the daily calendar shared by entities."""
+    return {
+        level: {day for _, start, end in values for day in _date_range(start, end)} for level, values in periods.items()
+    }
