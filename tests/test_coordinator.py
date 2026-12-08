@@ -36,3 +36,15 @@ def test_reject_unparseable_vacation_dates() -> None:
 
     with pytest.raises(ValueError, match="Unable to parse Ministry vacation dates for חנוכה"):
         _parse_vacations(html)
+
+
+def test_reject_calendar_missing_a_major_vacation_period() -> None:
+    """Do not accept a partial calendar when an entire vacation row disappears."""
+    html = (FIXTURES / "elementary.html").read_text()
+    html = html.replace(
+        "<tr><td>פסח</td><td>13 - 28 באפריל 2027</td><td>אסרו חג פסח הוא יום לימודים.</td></tr>",
+        "",
+    )
+
+    with pytest.raises(ValueError, match="missing required vacation period: פסח"):
+        _parse_vacations(html)

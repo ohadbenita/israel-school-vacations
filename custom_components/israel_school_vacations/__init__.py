@@ -13,8 +13,9 @@ PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up the integration from the official Ministry calendar."""
-    coordinator = IsraelSchoolVacationsCoordinator(hass)
-    await coordinator.async_config_entry_first_refresh()
+    coordinator = IsraelSchoolVacationsCoordinator(hass, entry.entry_id)
+    await coordinator.async_load_cache()
+    await coordinator.async_refresh()
 
     hass.data.setdefault(entry.domain, {})[entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
