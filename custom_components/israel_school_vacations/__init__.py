@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 
 from .coordinator import IsraelSchoolVacationsCoordinator
 
-PLATFORMS = [Platform.BINARY_SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
