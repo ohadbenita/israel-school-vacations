@@ -13,7 +13,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, SCHOOL_YEAR_SOURCES
+from .const import DOMAIN
 from .coordinator import IsraelSchoolVacationsCoordinator
 
 
@@ -56,8 +56,7 @@ class IsraelSchoolVacationSensor(CoordinatorEntity[IsraelSchoolVacationsCoordina
         """Do not report off for school years without a published schedule."""
         if self.coordinator.data is None:
             return False
-        source = SCHOOL_YEAR_SOURCES.get(self.coordinator.school_year)
-        if source is None:
+        if self.coordinator.source is None:
             return False
         today = dt_util.now().date()
         return date(self.coordinator.school_year, 9, 1) <= today <= date(self.coordinator.school_year + 1, 8, 31)
@@ -90,6 +89,13 @@ class IsraelSchoolVacationSensor(CoordinatorEntity[IsraelSchoolVacationsCoordina
         return {
             "school_year": f"{self.coordinator.school_year}-{self.coordinator.school_year + 1}",
             "source_url": source[self.level],
+            **(
+                {"parent_portal_check": self.coordinator.portal_check[1]}
+                if self.level == "elementary"
+                and self.coordinator.portal_check
+                and self.coordinator.portal_check[0] == dt_util.now().date()
+                else {}
+            ),
             "source_status": "current" if self.coordinator.last_update_success else "stale",
             "last_successful_update": (
                 self.coordinator.last_successful_update.isoformat() if self.coordinator.last_successful_update else None
@@ -110,21 +116,20 @@ class IsraelSchoolYearScheduleMissingSensor(CoordinatorEntity[IsraelSchoolVacati
     _attr_attribution = "Israeli Ministry of Education school calendar"
 
     @property
+    def available(self) -> bool:
+        """Coverage can be evaluated from the validated local calendars during an outage."""
+        return True
+
+    @property
     def is_on(self) -> bool:
         """Turn on when the official start date arrives without both schedules."""
-        latest_year = max(SCHOOL_YEAR_SOURCES)
-        latest_source = SCHOOL_YEAR_SOURCES[latest_year]
-        start_date = latest_source["next_school_year_start"]
-        next_year_source = SCHOOL_YEAR_SOURCES.get(start_date.year, {})
-        required_fields = ("elementary", "high", "elementary_last_day", "high_last_day")
-        source_available = all(next_year_source.get(field) for field in required_fields)
-        return dt_util.now().date() >= start_date and not source_available
+        start_date = self.coordinator.expected_start
+        return dt_util.now().date() >= start_date and not self.coordinator.has_schedule(start_date.year)
 
     @property
     def extra_state_attributes(self) -> dict[str, str]:
         """Expose which school year and start date this sensor is watching."""
-        latest_source = SCHOOL_YEAR_SOURCES[max(SCHOOL_YEAR_SOURCES)]
-        start_date = latest_source["next_school_year_start"]
+        start_date = self.coordinator.expected_start
         return {
             "school_year": f"{start_date.year}-{start_date.year + 1}",
             "expected_start_date": start_date.isoformat(),
