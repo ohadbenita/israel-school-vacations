@@ -12,7 +12,7 @@ Home Assistant integration for school vacation dates published by Israel's Minis
 - `sensor.next_elementary_vacation`
 - `sensor.next_high_school_vacation`
 
-The two vacation sensors indicate whether today is within a published school vacation for elementary/middle or upper-secondary schools. Their attributes include the school year, source URL, data status, last successful update, and `vacation_end_date`: the final date of the current vacation (inclusive), or `null` when the sensor is off.
+The two vacation sensors indicate whether today is within a published school vacation for elementary or upper-secondary schools. Their attributes include the school year, source URL, data status, last successful update, and `vacation_end_date`: the final date of the current vacation (inclusive), or `null` when the sensor is off.
 
 The next-vacation sensors show the start date of the next vacation that has not started yet. Their `vacation_name` and `expected_end_date` attributes give its Ministry-published name and inclusive end date. Summer vacation is included, based on the last school day in the official circular.
 
@@ -31,11 +31,13 @@ The integration reads the Ministry's official circulars:
 - [Elementary and middle-school circular (siduri 362)](https://apps.education.gov.il/mankal/Hodaa.aspx?siduri=362)
 - [Upper-secondary circular (siduri 363)](https://apps.education.gov.il/mankal/Hodaa.aspx?siduri=363)
 
-The source publishes a new circular each school year. This release includes the 2026–2027 circulars; sensors are unavailable outside school years listed in `const.py` rather than reporting a guessed `off` state. When the Ministry publishes the next year's circulars, add their URLs and last school days there, then release an update.
+### Choose the reader
 
-When adding a school year, also set `next_school_year_start` from the official circular so the missing-schedule sensor can watch the following year.
+Open **Settings → Devices & services → Israel School Vacations → Configure**. The default, **Bundled circulars**, uses the 2026–27 sources distributed with the integration. Select **Automatic Ministry discovery** to follow future publications. Select the high school's five- or six-day teaching week for years when the Ministry specifies different summer dates. Saving reloads the integration. To switch back, choose **Bundled circulars** in the same menu. Both modes use the same entities and keep separate caches.
 
-The integration checks for updates daily. If a refresh fails after a successful fetch, it keeps the last schedule and reports `source_status: stale`. Vacation dates are derived from the dates in the official circular; summer vacation uses the final school day listed in the circular through August 31.
+The automatic reader checks the [Ministry topic catalog](https://apps.education.gov.il/Mankal/EtzNosim.aspx) daily. It validates both notices for a school year, including their audience, year, vacation ranges and summer boundaries, and keeps the following year's pair when published. Next-vacation sensors can look into that following year. A failed refresh keeps the last validated pair for its own year and reports it as stale. An unrecognized or incomplete first publication leaves that year's vacation sensors unavailable. The missing-schedule alert uses the published next opening when available, otherwise 1 September.
+
+The elementary binary sensor also compares today's circular result with the [Ministry parent portal's monthly JSON](https://parents.education.gov.il/gov-education/vacations-camps-leisure/schedule/). Its `parent_portal_check` attribute reports `matches`, `differs`, `unconfirmed` (the month has no annotations), or `unavailable`. A difference may identify a separately announced closure worth checking. Both school levels continue to follow their own circulars. The portal's public calendar covers the Jewish sector without a high-school filter.
 
 ## Automation example
 

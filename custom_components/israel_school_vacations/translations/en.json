@@ -6,5 +6,33 @@
         "description": "Add the official Israeli Ministry of Education school calendar."
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Calendar source",
+        "data": {
+          "reader": "Calendar reader",
+          "school_week": "High school teaching week"
+        },
+        "data_description": {
+          "school_week": "Used when the automatic reader finds different summer dates for five-day and six-day schools."
+        }
+      }
+    }
+  },
+  "selector": {
+    "reader": {
+      "options": {
+        "automatic": "Automatic Ministry discovery",
+        "pinned": "Bundled circulars"
+      }
+    },
+    "school_week": {
+      "options": {
+        "five": "Five days",
+        "six": "Six days"
+      }
+    }
   }
 }

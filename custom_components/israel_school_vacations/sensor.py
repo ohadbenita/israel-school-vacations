@@ -11,7 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, SCHOOL_YEAR_SOURCES
+from .const import DOMAIN
 from .coordinator import IsraelSchoolVacationsCoordinator
 
 
@@ -50,7 +50,7 @@ class IsraelSchoolVacationDateSensor(CoordinatorEntity[IsraelSchoolVacationsCoor
         """Return the next vacation that starts after today."""
         today = dt_util.now().date()
         return min(
-            (period for period in self.coordinator.vacation_periods.get(self.level, []) if period[1] > today),
+            (period for period in self.coordinator.upcoming_periods(self.level) if period[1] > today),
             key=lambda period: period[1],
             default=None,
         )
@@ -61,7 +61,6 @@ class IsraelSchoolVacationDateSensor(CoordinatorEntity[IsraelSchoolVacationsCoor
         return (
             self.coordinator.data is not None
             and self.coordinator.source is not None
-            and SCHOOL_YEAR_SOURCES.get(self.coordinator.school_year) is not None
             and self._next_vacation is not None
         )
 

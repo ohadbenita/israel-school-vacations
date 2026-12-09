@@ -102,6 +102,7 @@ class _CalendarTableParser(HTMLParser):
 
 def _parse_dates(text: str) -> tuple[date, date] | None:
     """Read one Gregorian date or date range from a Ministry table cell."""
+    text = text.partition("הלימודים יתחדשו")[0]
     match = _CROSS_MONTH_RANGE.search(text)
     if match:
         return (
@@ -115,10 +116,10 @@ def _parse_dates(text: str) -> tuple[date, date] | None:
         year = int(match["year"])
         return date(year, month, int(match["start"])), date(year, month, int(match["end"]))
 
-    match = _SINGLE_DATE.search(text)
-    if match:
-        day = date(int(match["year"]), _MONTHS[match["month"]], int(match["day"]))
-        return day, day
+    matches = list(_SINGLE_DATE.finditer(text))
+    if matches:
+        days = [date(int(m["year"]), _MONTHS[m["month"]], int(m["day"])) for m in matches]
+        return days[0], days[-1]
     return None
 
 
@@ -256,6 +257,19 @@ class IsraelSchoolVacationsCoordinator(DataUpdateCoordinator[dict[str, set[date]
         self.vacation_periods = {}
         self.last_successful_update = None
         self._failed_refreshes = 0
+
+    def upcoming_periods(self, level):
+        return self.vacation_periods.get(level, [])
+
+    @property
+    def expected_start(self) -> date:
+        return SCHOOL_YEAR_SOURCES[max(SCHOOL_YEAR_SOURCES)]["next_school_year_start"]
+
+    def has_schedule(self, year: int) -> bool:
+        source = SCHOOL_YEAR_SOURCES.get(year, {})
+        return all(source.get(field) for field in ("elementary", "high", "elementary_last_day", "high_last_day"))
+
+    portal_check: tuple[date, str] | None = None
 
     async def _fetch(self, url: str) -> str:
         session = async_get_clientsession(self.hass)
